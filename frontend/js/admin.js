@@ -1,12 +1,10 @@
 /**
  * Admin Dashboard JavaScript
- * Handles login UI, map initialization, and scenario management
+ * Handles map initialization and scenario management
+ * Auth is handled by login.html — redirects if not authenticated
  */
 
 // DOM Elements
-const loginModal = document.getElementById('loginModal');
-const loginForm = document.getElementById('loginForm');
-const loginError = document.getElementById('loginError');
 const adminDashboard = document.getElementById('adminDashboard');
 const welcomeMessage = document.getElementById('welcomeMessage');
 const logoutBtn = document.getElementById('logoutBtn');
@@ -27,7 +25,7 @@ let isDeleteMode = false;
  * Initialize the application
  */
 async function init() {
-    // Check if user is already logged in
+    // Check if user is authenticated
     if (authManager.isAuthenticated()) {
         const isValid = await authManager.verifyToken();
         if (isValid) {
@@ -36,23 +34,14 @@ async function init() {
         }
     }
     
-    // Show login modal
-    showLogin();
-}
-
-/**
- * Show login modal
- */
-function showLogin() {
-    loginModal.style.display = 'flex';
-    adminDashboard.style.display = 'none';
+    // Not authenticated — redirect to login page
+    window.location.href = 'login.html?redirect=admin';
 }
 
 /**
  * Show admin dashboard
  */
 function showDashboard() {
-    loginModal.style.display = 'none';
     adminDashboard.style.display = 'block';
     
     // Update welcome message
@@ -106,42 +95,12 @@ function initMap() {
 }
 
 /**
- * Handle login form submission
+ * Handle logout
  */
-loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const username = document.getElementById('username').value;
-    const password = document.getElementById('password').value;
-    
-    // Clear previous error
-    loginError.textContent = '';
-    loginError.classList.remove('show');
-    
-    // Disable submit button
-    const submitBtn = loginForm.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Logging in...';
-    
-    // Attempt login
-    const result = await authManager.login(username, password);
-    
-    if (result.success) {
-        showDashboard();
-    } else {
-        loginError.textContent = result.error;
-        loginError.classList.add('show');
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Login';
-    }
-});
-
 logoutBtn.addEventListener('click', async () => {
     if (confirm('Are you sure you want to logout?')) {
         await authManager.logout();
-        
-        // Reload the page to ensure all state is reset and the user is shown the login screen
-        window.location.reload();
+        window.location.href = 'login.html';
     }
 });
 
@@ -717,8 +676,7 @@ async function undoLastScenario() {
 
 // Add keyboard listener for Ctrl+Z
 document.addEventListener('keydown', function(event) {
-    // Check if the login modal is hidden, so we don't undo while typing username/password
-    if (loginModal.style.display === 'none' && event.ctrlKey && event.key === 'z') {
+    if (event.ctrlKey && event.key === 'z') {
         event.preventDefault();
         undoLastScenario();
     }

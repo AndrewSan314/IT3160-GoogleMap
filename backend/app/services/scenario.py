@@ -2,8 +2,13 @@
 Scenario Management Service
 Handles geometric calculations for scenarios using In-Memory Graph data
 """
+import logging
 import math
+import threading
 from typing import List, Tuple, Dict, Any
+
+logger = logging.getLogger(__name__)
+
 
 class ScenarioService:
     """Service for managing scenarios logic without touching DB"""
@@ -25,12 +30,12 @@ class ScenarioService:
         """
         affected_edges_by_type = {'car': [], 'foot': []}
         
-        # 2. Chuẩn bị Vector đường vẽ (Nét vẽ của Admin)
+        # Chuẩn bị Vector đường vẽ (Nét vẽ của Admin)
         line_vec_x = line_p2[0] - line_p1[0]
         line_vec_y = line_p2[1] - line_p1[1]
         len_sq = line_vec_x ** 2 + line_vec_y ** 2
         
-        # 3. Duyệt qua cả 2 loại phương tiện
+        # Duyệt qua cả 2 loại phương tiện
         for v_type in ['car', 'foot']:
             graph = pathfinding_service.graphs[v_type]
             nodes = graph['nodes']
@@ -41,8 +46,8 @@ class ScenarioService:
                 if u not in nodes or v not in nodes:
                     continue
                     
-                p1 = nodes[u] # (x1, y1)
-                p2 = nodes[v] # (x2, y2)
+                p1 = nodes[u]
+                p2 = nodes[v]
                 
                 # --- TOÁN HỌC HÌNH CHIẾU ---
                 mid_x = (p1[0] + p2[0]) / 2
@@ -59,7 +64,7 @@ class ScenarioService:
                     closest_y = line_p1[1] + t * line_vec_y
                 
                 # Tính khoảng cách
-                dist = math.sqrt((mid_x - closest_x) ** 2 + (mid_y - closest_y) ** 2)
+                dist = math.hypot(mid_x - closest_x, mid_y - closest_y)
                 
                 if dist < threshold:
                     affected_edges_by_type[v_type].append((u, v))
@@ -73,8 +78,8 @@ class ScenarioService:
             "id": self.counter_id,
             "active": True,
             **scenario_data,
-            "affected_edges_map": affected_edges_map, # Lưu map {type: [edges]}
-            "affected_edges": total_edges  # Tổng số lượng cạnh
+            "affected_edges_map": affected_edges_map,
+            "affected_edges": total_edges
         }
         self.active_scenarios.append(new_scenario)
         self.counter_id += 1
@@ -89,14 +94,17 @@ class ScenarioService:
         return False
 
     def clear_all(self):
-        """Xóa sạch sành sanh"""
+        """Xóa tất cả kịch bản"""
         self.active_scenarios = []
 
-# Singleton Instance
+# Thread-safe Singleton
 _scenario_service = None
+_scenario_lock = threading.Lock()
 
 def get_scenario_service() -> ScenarioService:
     global _scenario_service
     if _scenario_service is None:
-        _scenario_service = ScenarioService()
+        with _scenario_lock:
+            if _scenario_service is None:
+                _scenario_service = ScenarioService()
     return _scenario_service

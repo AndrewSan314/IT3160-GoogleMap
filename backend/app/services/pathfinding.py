@@ -1,70 +1,108 @@
 """
 Pathfinding Service
-Implements A* algorithm with In-Memory Graph capability for high performance
+Implements A* algorithm with In-Memory Graph and KD-Tree for high performance
 """
-import ast
+import logging
 import heapq
 import math
+import threading
+from collections import defaultdict
 from typing import List, Tuple, Dict, Optional
+from scipy.spatial import KDTree
 from app.database import get_db_connection
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Named constants
+PIXEL_TO_METER_RATIO = 0.25
+BLOCKED_COST_THRESHOLD = 100000
+VALID_VEHICLE_TYPES = {'car', 'foot'}
+
 
 class PathfindingService:
     """Service for pathfinding operations using A* algorithm"""
     
     def __init__(self):
-        # Cấu trúc dữ liệu mới: Lưu trữ 2 đồ thị riêng biệt
+        # Cấu trúc dữ liệu: Lưu trữ 2 đồ thị riêng biệt
         self.graphs = {
             'car': {'nodes': {}, 'adj_list': {}, 'original_weights': {}, 'current_weights': {}},
             'foot': {'nodes': {}, 'adj_list': {}, 'original_weights': {}, 'current_weights': {}}
         }
-        # Mapping để truy cập nhanh
-        self.vehicle_types = ['car', 'foot']
+        # KD-Trees cho tìm node gần nhất O(log N)
+        self.kd_trees = {}
+        self.kd_tree_ids = {}  # Mapping index → node_id
+        
+        self.vehicle_types = list(VALID_VEHICLE_TYPES)
         
         # Tải dữ liệu 1 lần duy nhất khi khởi động
         self.load_graph_from_db()
     
     def load_graph_from_db(self):
         """Load graph from database into RAM (Run once on startup)"""
-        print("⚡ [RAM] Loading graph from Disk to Memory...")
-        with get_db_connection() as conn:
-            cursor = conn.cursor()
-            for v_type in self.vehicle_types:
-                # Load nodes
-                table_nodes = f"nodes_{v_type}"
-                cursor.execute(f"SELECT id, x, y FROM {table_nodes}")
-                nodes = cursor.fetchall()
-                
-                graph = self.graphs[v_type]
-                
-                for node in nodes:
-                    nid = node['id']
-                    # Giữ nguyên logic lật trục Y của bạn
-                    graph['nodes'][nid] = (node['x'], settings.MAP_HEIGHT - node['y'])
-                    graph['adj_list'][nid] = [] # Khởi tạo danh sách kề
-                
-                # Load edges
-                table_edges = f"edges_{v_type}"
-                cursor.execute(f"SELECT node_from, node_to, weight FROM {table_edges}")
-                edges = cursor.fetchall()
-                
-                for edge in edges:
-                    u = edge['node_from']
-                    v = edge['node_to']
-                    w = edge['weight']
+        try:
+            logger.info("Loading graph from Disk to Memory...")
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                for v_type in self.vehicle_types:
+                    # Validate vehicle type against whitelist (prevent SQL injection)
+                    if v_type not in VALID_VEHICLE_TYPES:
+                        logger.warning("Invalid vehicle type '%s', skipping.", v_type)
+                        continue
                     
-                    # Chỉ thêm vào nếu cả 2 node đều tồn tại
-                    if u in graph['nodes'] and v in graph['nodes']:
-                        graph['adj_list'][u].append(v)
-                        graph['original_weights'][(u, v)] = w
-            
-                # Khởi tạo trọng số hiện tại bằng trọng số gốc
-                graph['current_weights'] = graph['original_weights'].copy()
-                print(f"✓ [RAM] Loaded {v_type} graph: {len(graph['nodes'])} nodes, {len(graph['original_weights'])} edges")
+                    # Load nodes
+                    table_nodes = f"nodes_{v_type}"
+                    cursor.execute(f"SELECT id, x, y FROM {table_nodes}")
+                    nodes = cursor.fetchall()
+                    
+                    graph = self.graphs[v_type]
+                    
+                    for node in nodes:
+                        nid = node['id']
+                        graph['nodes'][nid] = (node['x'], settings.MAP_HEIGHT - node['y'])
+                        graph['adj_list'][nid] = []
+                    
+                    # Load edges
+                    table_edges = f"edges_{v_type}"
+                    cursor.execute(f"SELECT node_from, node_to, weight FROM {table_edges}")
+                    edges = cursor.fetchall()
+                    
+                    for edge in edges:
+                        u = edge['node_from']
+                        v = edge['node_to']
+                        w = edge['weight']
+                        
+                        if u in graph['nodes'] and v in graph['nodes']:
+                            graph['adj_list'][u].append(v)
+                            graph['original_weights'][(u, v)] = w
+                
+                    # Khởi tạo trọng số hiện tại bằng trọng số gốc
+                    graph['current_weights'] = graph['original_weights'].copy()
+                    
+                    # Build KD-Tree cho tìm node gần nhất O(log N)
+                    self._build_kd_tree(v_type)
+                    
+                    logger.info(
+                        "Loaded %s graph: %d nodes, %d edges",
+                        v_type, len(graph['nodes']), len(graph['original_weights'])
+                    )
+        except Exception as e:
+            logger.error("Failed to load graph from database: %s", e)
+            raise RuntimeError(f"Cannot load graph data: {e}") from e
 
-    # --- CÁC HÀM MỚI ĐỂ SCENARIO SERVICE GỌI ---
+    def _build_kd_tree(self, vehicle_type: str):
+        """Build KD-Tree for fast nearest-node lookup O(log N)"""
+        graph = self.graphs[vehicle_type]
+        node_ids = list(graph['nodes'].keys())
+        coords = [graph['nodes'][nid] for nid in node_ids]
+        
+        if coords:
+            self.kd_trees[vehicle_type] = KDTree(coords)
+            self.kd_tree_ids[vehicle_type] = node_ids
+            logger.info("Built KD-Tree for %s: %d points", vehicle_type, len(coords))
+
+    # --- CÁC HÀM SCENARIO SERVICE GỌI ---
     
     def update_weight_in_ram(self, u: int, v: int, penalty: float, vehicle_type: str):
         """
@@ -79,13 +117,13 @@ class PathfindingService:
     def reset_weights_in_ram(self):
         """
         Khôi phục trọng số về trạng thái gốc.
-        Chỉ mất O(1) hoặc O(N) rất nhanh, không cần đọc lại DB.
+        Chỉ mất O(N) rất nhanh, không cần đọc lại DB.
         """
         for v_type in self.vehicle_types:
             self.graphs[v_type]['current_weights'] = self.graphs[v_type]['original_weights'].copy()
-        print("🔄 [RAM] Graph weights reset to original.")
+        logger.info("Graph weights reset to original.")
 
-    # --- CÁC HÀM LOGIC A* (Đã sửa để dùng self.current_weights) ---
+    # --- CÁC HÀM LOGIC A* ---
 
     def heuristic(self, node_id: int, goal_id: int, nodes_map: Dict) -> float:
         if node_id not in nodes_map or goal_id not in nodes_map:
@@ -94,30 +132,21 @@ class PathfindingService:
         x1, y1 = nodes_map[node_id]
         x2, y2 = nodes_map[goal_id]
         
-        distance = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
-        return distance 
+        return math.hypot(x2 - x1, y2 - y1)
     
     def find_nearest_node(self, x: float, y: float, vehicle_type: str) -> Optional[int]:
-        if vehicle_type not in self.graphs:
-            return None
-            
-        nodes_map = self.graphs[vehicle_type]['nodes']
-        if not nodes_map:
+        """Find nearest node using KD-Tree — O(log N) instead of O(N)"""
+        if vehicle_type not in self.kd_trees:
             return None
         
-        min_distance = float('inf')
-        nearest_node = None
+        kd_tree = self.kd_trees[vehicle_type]
+        node_ids = self.kd_tree_ids[vehicle_type]
         
-        # Duyệt qua dict nodes trong RAM
-        for node_id, pos in nodes_map.items():
-            node_x, node_y = pos
-            distance = math.sqrt((node_x - x) ** 2 + (node_y - y) ** 2)
-            
-            if distance < min_distance:
-                min_distance = distance
-                nearest_node = node_id
+        if not node_ids:
+            return None
         
-        return nearest_node
+        _, idx = kd_tree.query([x, y])
+        return node_ids[idx]
     
     def a_star(self, start_id: int, goal_id: int, vehicle_type: str, speed: float) -> Optional[Dict]:
         if vehicle_type not in self.graphs:
@@ -132,10 +161,11 @@ class PathfindingService:
         open_set = [(0, start_id)]
         came_from = {}
         
-        g_score = {node_id: float('inf') for node_id in nodes}
+        # Dùng defaultdict thay vì khởi tạo cho TẤT CẢ nodes
+        g_score = defaultdict(lambda: float('inf'))
         g_score[start_id] = 0
         
-        f_score = {node_id: float('inf') for node_id in nodes}
+        f_score = defaultdict(lambda: float('inf'))
         f_score[start_id] = self.heuristic(start_id, goal_id, nodes)
         
         closed_set = set()
@@ -151,12 +181,10 @@ class PathfindingService:
             
             closed_set.add(current)
             
-            # Lấy danh sách hàng xóm từ adj_list
             for neighbor in graph['adj_list'].get(current, []):
                 if neighbor in closed_set:
                     continue
                 
-                # QUAN TRỌNG: Lấy trọng số từ current_weights (RAM)
                 edge_weight = graph['current_weights'].get((current, neighbor), float('inf'))
                 
                 tentative_g = g_score[current] + edge_weight
@@ -188,31 +216,30 @@ class PathfindingService:
             if i < len(path) - 1:
                 next_node = path[i+1]
                 
-                # Tính khoảng cách vật lý (Dựa trên trọng số gốc - không bị ảnh hưởng bởi mưa)
+                # Khoảng cách vật lý (trọng số gốc)
                 w_orig = graph['original_weights'].get((node_id, next_node), 0)
                 total_distance_physical += w_orig
                 
-                # Tính chi phí thực tế (Dựa trên trọng số hiện tại - có mưa/tắc)
+                # Chi phí thực tế (trọng số hiện tại, có mưa/tắc)
                 w_curr = graph['current_weights'].get((node_id, next_node), 0)
                 total_cost_weighted += w_curr
         
-        # Tính thời gian dựa trên tốc độ (Distance / Speed)
-        # Giả sử weight là mét, speed là m/s (hoặc đơn vị tương ứng từ frontend)
-        # Nếu speed = 0 hoặc None, tránh chia cho 0
-
-        if speed <= 0: speed = 1
-        total_distance_physical*=0.25
-        total_cost_weighted*=0.25
+        if speed <= 0:
+            speed = 1
+        
+        # Chuyển đổi pixel → mét
+        total_distance_physical *= PIXEL_TO_METER_RATIO
+        total_cost_weighted *= PIXEL_TO_METER_RATIO
         time_cost = round(total_cost_weighted / speed, 2)
         
-        if (total_cost_weighted>100000):
-            time_cost="Blocked"
+        if total_cost_weighted > BLOCKED_COST_THRESHOLD:
+            time_cost = "Blocked"
             
         return {
             'path': path_coords,
             'node_ids': path,
-            'distance': round(total_distance_physical, 2), # Khoảng cách địa lý
-            'cost': time_cost,   # Chi phí (thời gian)
+            'distance': round(total_distance_physical, 2),
+            'cost': time_cost,
             'nodes': len(path)
         }
     
@@ -236,20 +263,24 @@ class PathfindingService:
         
         return self.a_star(start_node, end_node, vehicle_type, speed)
     
-    # Hàm này không còn dùng nữa vì ta update trực tiếp, nhưng để lại cho tương thích ngược nếu cần
     def reload_graph(self):
         self.graphs = {
             'car': {'nodes': {}, 'adj_list': {}, 'original_weights': {}, 'current_weights': {}},
             'foot': {'nodes': {}, 'adj_list': {}, 'original_weights': {}, 'current_weights': {}}
         }
+        self.kd_trees = {}
+        self.kd_tree_ids = {}
         self.load_graph_from_db()
 
 
-# Singleton Instance
+# Thread-safe Singleton
 _pathfinding_service = None
+_pathfinding_lock = threading.Lock()
 
 def get_pathfinding_service() -> PathfindingService:
     global _pathfinding_service
     if _pathfinding_service is None:
-        _pathfinding_service = PathfindingService()
+        with _pathfinding_lock:
+            if _pathfinding_service is None:
+                _pathfinding_service = PathfindingService()
     return _pathfinding_service

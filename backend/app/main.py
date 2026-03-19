@@ -1,3 +1,4 @@
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
@@ -5,10 +6,14 @@ from app.api import auth
 from app.api import path
 from app.api import scenarios
 
-# Uncomment when pathfinding is implemented:
-# from app.api import path
-
+logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO if settings.debug else logging.WARNING,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
 
 # Create FastAPI application
 app = FastAPI(
@@ -18,19 +23,18 @@ app = FastAPI(
     debug=settings.debug
 )
 
-# Configure CORS
+# Configure CORS (use settings instead of wildcard)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(scenarios.router, prefix = "/api")
+app.include_router(scenarios.router, prefix="/api")
 # Include routers
 app.include_router(auth.router)
-# Uncomment when pathfinding is implemented:
 app.include_router(path.router)
 
 # Root endpoint

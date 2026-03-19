@@ -1,4 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import logging
 from app.schemas.auth import (
     LoginRequest, 
     TokenResponse, 
@@ -9,12 +11,16 @@ from app.services.auth import (
     authenticate_user,
     create_access_token,
     create_refresh_token,
-    verify_token
+    verify_token,
+    blacklist_token
 )
 from app.dependencies.access_control import get_current_user
 from app.schemas.auth import TokenData
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api", tags=["Authentication"])
+security = HTTPBearer()
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -25,11 +31,14 @@ async def login(credentials: LoginRequest):
     user = authenticate_user(credentials.username, credentials.password)
     
     if not user:
+        logger.warning("Failed login attempt for username: %s", credentials.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    
+    logger.info("Successful login for username: %s", user["username"])
     
     # Create tokens
     token_data = {
@@ -47,10 +56,16 @@ async def login(credentials: LoginRequest):
 
 
 @router.post("/logout")
-async def logout(current_user: TokenData = Depends(get_current_user)):
+async def logout(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    current_user: TokenData = Depends(get_current_user)
+):
     """
-    Logout user (client should delete tokens)
+    Logout user — blacklists the current access token
     """
+    # Invalidate the token by adding it to the blacklist
+    blacklist_token(credentials.credentials)
+    
     return {
         "message": "Successfully logged out",
         "username": current_user.username

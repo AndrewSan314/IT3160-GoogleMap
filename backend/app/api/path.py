@@ -1,10 +1,13 @@
 """
 Pathfinding API Endpoints
 """
+import logging
 from fastapi import APIRouter, HTTPException, Query
 from app.services.pathfinding import get_pathfinding_service
 from app.database import get_db_connection
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["Pathfinding"])
 
 settings = get_settings()
@@ -57,7 +60,6 @@ async def reload_graph():
     
     return {
         "message": "Graph reloaded successfully",
-        "nodes": len(service.graph)
     }
 
 @router.get("/nodes", tags=["nodes"])
@@ -68,15 +70,12 @@ async def get_all_nodes():
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
-            # Chọn tất cả các cột từ bảng nodes
             cursor.execute("SELECT id, x, y FROM nodes")
             
-            # Chuyển kết quả truy vấn thành danh sách các dictionary
             nodes = [dict(row) for row in cursor.fetchall()]
             
             return {"nodes": nodes}
             
     except Exception as e:
-        print(f"Error fetching nodes: {e}")
-        # Trả về lỗi HTTP 500 nếu có lỗi truy vấn DB
+        logger.error("Error fetching nodes: %s", e)
         raise HTTPException(status_code=500, detail="Internal server error while fetching nodes")

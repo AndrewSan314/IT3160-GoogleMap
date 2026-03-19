@@ -141,14 +141,13 @@ const History = (function() {
     };
 })();
 
-// Add keyboard listeners for Ctrl+Z and Ctrl+Y
+// Add keyboard listeners for Ctrl+Z (undo) and Ctrl+Shift+Z (redo)
 document.addEventListener('keydown', function(event) {
-    if (event.ctrlKey && event.key === 'z') {
-        event.preventDefault();
-        History.undo();
-    }
     if (event.ctrlKey && event.key === 'z' && event.shiftKey) {
         event.preventDefault();
         History.redo();
+    } else if (event.ctrlKey && event.key === 'z') {
+        event.preventDefault();
+        History.undo();
     }
 });

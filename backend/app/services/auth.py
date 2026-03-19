@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
@@ -5,10 +6,14 @@ from passlib.context import CryptContext
 from app.config import get_settings
 from app.database import get_db_connection
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+
+# In-memory token blacklist (tokens invalidated on logout)
+_token_blacklist: set = set()
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -19,6 +24,17 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def get_password_hash(password: str) -> str:
     """Hash a password"""
     return pwd_context.hash(password)
+
+
+def blacklist_token(token: str):
+    """Add a token to the blacklist (called on logout)"""
+    _token_blacklist.add(token)
+    logger.info("Token blacklisted successfully")
+
+
+def is_token_blacklisted(token: str) -> bool:
+    """Check if a token has been blacklisted"""
+    return token in _token_blacklist
 
 
 def create_access_token(data: dict) -> str:
@@ -50,7 +66,12 @@ def create_refresh_token(data: dict) -> str:
 
 
 def verify_token(token: str, expected_type: str = "access") -> dict | None:
-    """Verify and decode JWT token"""
+    """Verify and decode JWT token, checking blacklist first"""
+    # Check blacklist before decoding
+    if is_token_blacklisted(token):
+        logger.info("Rejected blacklisted token")
+        return None
+    
     try:
         payload = jwt.decode(
             token, 
@@ -109,5 +130,4 @@ def create_admin_user(username: str, password: str, role: str = "admin"):
             )
             return True
         except sqlite3.IntegrityError:
-            # User already exists
             return False

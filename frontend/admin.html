@@ -4,41 +4,33 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - PathFinding App</title>
+    <meta name="description" content="Admin dashboard for managing PathFinding scenarios in Hoàn Kiếm District." />
+
+    <!-- Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Leaflet -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <!-- App styles -->
     <link rel="stylesheet" href="css/admin.css">
 </head>
 <body>
-    <!-- Login Modal -->
-    <div id="loginModal" class="modal">
-        <div class="modal-content">
-            <div class="login-header">
-                <h2>🔐 Admin Login</h2>
-                <p>PathFinding App - Hoàn Kiếm District</p>
-            </div>
-            <form id="loginForm">
-                <div class="form-group">
-                    <label for="username">Username</label>
-                    <input type="text" id="username" name="username" required autocomplete="username">
-                </div>
-                <div class="form-group">
-                    <label for="password">Password</label>
-                    <input type="password" id="password" name="password" required autocomplete="current-password">
-                </div>
-                <div id="loginError" class="error-message"></div>
-                <button type="submit" class="btn btn-primary">Login</button>
-            </form>
-        </div>
-    </div>
-
     <!-- Main Admin Dashboard -->
     <div id="adminDashboard" style="display: none;">
         <!-- Header -->
         <header class="dashboard-header">
             <div class="header-content">
-                <h1>🗺️ Admin Dashboard</h1>
+                <h1><i data-lucide="map" class="header-icon"></i> Admin Dashboard</h1>
                 <div class="user-info">
                     <span id="welcomeMessage">Welcome, Admin</span>
-                    <button id="logoutBtn" class="btn btn-secondary">Logout</button>
+                    <button id="logoutBtn" class="btn btn-secondary">
+                        <i data-lucide="log-out" style="width:16px;height:16px"></i>
+                        Logout
+                    </button>
                 </div>
             </div>
         </header>
@@ -51,7 +43,7 @@
                     <h3>Scenario Controls</h3>
                     
                     <div class="control-section">
-                        <h4>🌧️ Rain Scenario</h4>
+                        <h4><i data-lucide="cloud-rain" class="section-icon"></i> Rain Scenario</h4>
                         <div class="button-group">
                             <button class="btn btn-scenario" data-scenario="rain-light">
                                 Light Rain
@@ -69,19 +61,21 @@
                     </div>
 
                     <div class="control-section">
-                        <h4>🚫 Road Block</h4>
+                        <h4><i data-lucide="ban" class="section-icon"></i> Road Block</h4>
                         <button class="btn btn-scenario" data-scenario="road-block">
                             Add Road Block
                         </button>
                     </div>
 
                     <div class="control-section">
-                        <h4>🔄 Node Management</h4>
+                        <h4><i data-lucide="settings-2" class="section-icon"></i> Node Management</h4>
                         <div class="button-group">
                             <button id="toggleDeleteBtn" class="btn btn-warning">
+                                <i data-lucide="trash-2" style="width:16px;height:16px"></i>
                                 Enable Delete Mode
                             </button>
-                            <button id="clearAllBtn" class="btn btn-danger">
+                            <button id="clearAllBtn" class="btn btn-danger" style="margin-top:8px">
+                                <i data-lucide="x-circle" style="width:16px;height:16px"></i>
                                 Clear All Scenarios
                             </button>
                         </div>
@@ -89,7 +83,7 @@
                 </div>
 
                 <div class="instructions">
-                    <h4>📝 Instructions</h4>
+                    <h4><i data-lucide="file-text" class="section-icon"></i> Instructions</h4>
                     <ol>
                         <li>Select a scenario type</li>
                         <li>Click two points on map to draw affected area</li>
@@ -114,5 +108,6 @@
     <script src="js/config.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/admin.js"></script>
+    <script>lucide.createIcons();</script>
 </body>
 </html>

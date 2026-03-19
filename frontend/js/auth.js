@@ -3,26 +3,35 @@
  * Handles login, logout, token management, and API requests
  */
 
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = AppConfig.API_BASE_URL;
 
 class AuthManager {
     constructor() {
-        this.accessToken = localStorage.getItem('access_token');
-        this.refreshToken = localStorage.getItem('refresh_token');
-        this.username = localStorage.getItem('username');
+        // Check both storages — localStorage (remember me) and sessionStorage (session only)
+        this.accessToken = localStorage.getItem('access_token') || sessionStorage.getItem('access_token');
+        this.refreshToken = localStorage.getItem('refresh_token') || sessionStorage.getItem('refresh_token');
+        this.username = localStorage.getItem('username') || sessionStorage.getItem('username');
+        this._useLocalStorage = !!localStorage.getItem('access_token');
+    }
+
+    /**
+     * Get the active storage (localStorage or sessionStorage)
+     */
+    _getStorage() {
+        return this._useLocalStorage ? localStorage : sessionStorage;
     }
 
     /**
      * Login user with credentials
      */
-    async login(username, password) {
+    async login(username, password, rememberMe = true) {
         try {
             const response = await fetch(`${API_BASE_URL}/api/login`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ username, password }),
+                body: JSON.stringify({ username, password, remember_me: rememberMe }),
             });
 
             if (!response.ok) {
@@ -32,14 +41,17 @@ class AuthManager {
 
             const data = await response.json();
             
-            // Store tokens
+            // Store tokens in chosen storage
+            this._useLocalStorage = rememberMe;
+            const storage = this._getStorage();
+
             this.accessToken = data.access_token;
             this.refreshToken = data.refresh_token;
             this.username = username;
             
-            localStorage.setItem('access_token', this.accessToken);
-            localStorage.setItem('refresh_token', this.refreshToken);
-            localStorage.setItem('username', username);
+            storage.setItem('access_token', this.accessToken);
+            storage.setItem('refresh_token', this.refreshToken);
+            storage.setItem('username', username);
 
             return { success: true, username };
         } catch (error) {
@@ -77,9 +89,13 @@ class AuthManager {
         this.refreshToken = null;
         this.username = null;
         
+        // Clear both storages
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         localStorage.removeItem('username');
+        sessionStorage.removeItem('access_token');
+        sessionStorage.removeItem('refresh_token');
+        sessionStorage.removeItem('username');
     }
 
     /**
@@ -135,8 +151,9 @@ class AuthManager {
                 this.accessToken = data.access_token;
                 this.refreshToken = data.refresh_token;
                 
-                localStorage.setItem('access_token', this.accessToken);
-                localStorage.setItem('refresh_token', this.refreshToken);
+                const storage = this._getStorage();
+                storage.setItem('access_token', this.accessToken);
+                storage.setItem('refresh_token', this.refreshToken);
                 
                 return true;
             }

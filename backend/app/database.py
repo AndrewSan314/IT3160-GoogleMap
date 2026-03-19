@@ -1,8 +1,10 @@
+import logging
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
@@ -21,7 +23,6 @@ def get_db_path() -> str:
 def get_db_connection():
     """Context manager for database connections"""
     db_path = get_db_path()
-    print(db_path)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row  # Enable column access by name
     try:
@@ -48,12 +49,13 @@ def init_database():
             )
         """)
         
-        # Create edges table
+        # Create edges table (fixed: composite primary key)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS edges (
-                node_from INTEGER PRIMARY KEY,
-                node_to INTEGER PRIMARY KEY,
+                node_from INTEGER NOT NULL,
+                node_to INTEGER NOT NULL,
                 weight REAL NOT NULL,
+                PRIMARY KEY (node_from, node_to),
                 FOREIGN KEY (node_from) REFERENCES nodes(id),
                 FOREIGN KEY (node_to) REFERENCES nodes(id)
             )
@@ -81,4 +83,4 @@ def init_database():
         """)
         
         conn.commit()
-        print("✓ Database tables created successfully")
+        logger.info("Database tables created successfully")

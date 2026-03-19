@@ -1,14 +1,20 @@
-from pydantic_settings import BaseSettings
 from functools import lru_cache
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables"""
-    
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+    )
+
     # Application
     app_name: str = "PathFinding App"
     debug: bool = True
-    
+
     # Database
     database_url: str = "sqlite:///./data/pathfinding.db"
     # JWT
@@ -26,10 +32,18 @@ class Settings(BaseSettings):
     # Map config
     MAP_WIDTH: int = 8500
     MAP_HEIGHT: int = 7801
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
-    
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def normalize_debug_value(cls, value):
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in {"1", "true", "yes", "on", "debug", "development", "dev"}:
+                return True
+            if normalized in {"0", "false", "no", "off", "release", "production", "prod"}:
+                return False
+        return value
+
     @property
     def allowed_origins_list(self) -> list[str]:
         """Convert comma-separated origins to list"""

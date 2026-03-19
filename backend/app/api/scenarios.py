@@ -1,4 +1,7 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException
+
+logger = logging.getLogger(__name__)
 from typing import List
 
 # Import schemas
@@ -47,7 +50,7 @@ async def create_scenario(
     # Bước 3: Lưu lại kịch bản để quản lý
     saved_scenario = sc_service.add_scenario(request.dict(), affected_edges_map)
     
-    print(f"✅ Applied scenario {request.scenario_type} to {total_affected} edges.")
+    logger.info("Applied scenario %s to %d edges.", request.scenario_type, total_affected)
     
     return ScenarioResponse(
         message="Scenario applied successfully (In-Memory)",
@@ -84,7 +87,7 @@ async def delete_scenario(
             for u, v in edges:
                 pf_service.update_weight_in_ram(u, v, penalty, v_type)
 
-    print(f"🔄 Scenario {scenario_id} removed. Graph refreshed.")
+    logger.info("Scenario %d removed. Graph refreshed.", scenario_id)
     return {"message": "Scenario deleted and graph updated"}
 
 @router.delete("/")
@@ -99,5 +102,5 @@ async def clear_all_scenarios(_=Depends(require_admin)):
     # 2. Reset RAM về zin
     pf_service.reset_weights_in_ram()
     
-    print("🧹 All scenarios cleared. Graph reset to original.")
+    logger.info("All scenarios cleared. Graph reset to original.")
     return {"message": "All scenarios cleared"}
